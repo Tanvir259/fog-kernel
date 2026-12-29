@@ -1,0 +1,48 @@
+Fog-Kribo-Simple-[0.3.1]
+
+Im Using azure clang
+
+git clone https://gitlab.com/Panchajanya1999/azure-clang --depth=1
+
+If u dont want use KSU just compile it 
+
+If u want use KSU, CHange CONFIG_KSU=y first then use this 
+
+curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -
+
+or
+
+curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
+
+Then COmpile it 
+
+for Script Compile u can use this one 
+
+https://telegra.ph/Script-COmpile-Fog-Simple-02-22
+
+If u want to download my kernel u can use this one then found anything kernel version what u need and u can read changelog and feature at my telegram channel
+
+https://t.me/MrKriboChannel
+
+
+
+
+Linux kernel
+============
+
+There are several guides for kernel developers and users. These guides can
+be rendered in a number of formats, like HTML and PDF. Please read
+Documentation/admin-guide/README.rst first.
+
+In order to build the documentation, use ``make htmldocs`` or
+``make pdfdocs``.  The formatted documentation can also be read online at:
+
+    https://www.kernel.org/doc/html/latest/
+
+There are various text files in the Documentation/ subdirectory,
+several of them using the Restructured Text markup notation.
+See Documentation/00-INDEX for a list of what is contained in each file.
+
+Please read the Documentation/process/changes.rst file, as it contains the
+requirements for building and running the kernel, and information about
+the problems which may result by upgrading your kernel.
