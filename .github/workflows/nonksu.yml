@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       branch_name:
-        description: New Branch Name
+        description: New permanent branch name
         required: true
         default: fog-no-ksu
 
@@ -28,6 +28,8 @@ jobs:
         env:
           BRANCH: ${{ inputs.branch_name }}
         run: |
+          set -e
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -57,13 +59,16 @@ jobs:
         env:
           BRANCH: ${{ inputs.branch_name }}
         run: |
+          set -e
+
           git add -A
           git commit -m "Disable KSU in defconfig"
           git push -u origin "$BRANCH"
 
-      - name: Setup Dependencies
+      - name: Setup Build Dependencies
         run: |
           sudo apt-get update
+
           sudo apt-get install -y \
             bc bison build-essential ccache curl flex \
             git gnupg gperf libelf-dev libncurses5-dev \
@@ -71,16 +76,16 @@ jobs:
             schedtool squashfs-tools xsltproc zip \
             zlib1g-dev libtinfo5 python3
 
-      - name: Download AOSP Clang
+      - name: Download AlpacaGang Clang
         run: |
-          mkdir -p clang
+          git clone --depth=1 \
+            https://github.com/AlpacaGang/clang.git clang
 
-          curl -fL \
-            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r639965.tar.gz" \
-            -o clang.tar.gz
+          chmod +x clang/bin/clang
 
-          tar -xf clang.tar.gz -C clang
-          rm clang.tar.gz
+          echo "${GITHUB_WORKSPACE}/clang/bin" >> "$GITHUB_PATH"
+
+          clang/bin/clang --version
 
       - name: Download GCC Toolchains
         run: |
@@ -110,8 +115,10 @@ jobs:
           export ARCH=arm64
           export SUBARCH=arm64
 
+          echo "Compiler Version:"
           clang --version
 
+          # Load existing Defconfig
           make O=out ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
@@ -119,11 +126,18 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-androideabi- \
             vendor/fog-perf_defconfig
 
-          # Disable KSU in final generated config too
+          # Disable KSU in generated config
           scripts/config --file out/.config -d KSU
 
           make O=out ARCH=arm64 olddefconfig
 
+          # Verify KSU
+          if grep -qE '^CONFIG_KSU=[ym]' out/.config; then
+            echo "ERROR: KSU is still enabled!"
+            exit 1
+          fi
+
+          # Compile Kernel
           make -j"$(nproc --all)" O=out \
             ARCH=arm64 \
             CC=clang \
