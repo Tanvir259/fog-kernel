@@ -1,0 +1,75 @@
+
+name: 157-fog-snipex-[0.3.1]ksu
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: 157-fog-snipex-[0.3.1]ksu
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+
+      - name: Integrate KSU Next Legacy
+        run: |
+          set -e
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
+
+      - name: Setup Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex \
+            git gnupg gperf libelf-dev libncurses-dev libssl-dev lzop make \
+            optipng pngcrush rsync schedtool squashfs-tools xsltproc zip \
+            zlib1g-dev libtinfo5 python3
+
+      - name: Download AOSP Toolchains
+        run: |
+          mkdir -p clang gcc64 gcc32
+
+          curl -fL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-11.0.0_r35/clang-r383902.tar.gz" -o clang.tar.gz
+          tar -xf clang.tar.gz -C clang
+          rm clang.tar.gz
+
+          curl -fL "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-11.0.0_r35.tar.gz" -o gcc64.tar.gz
+          tar -xf gcc64.tar.gz -C gcc64
+          rm gcc64.tar.gz
+
+          curl -fL "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-11.0.0_r35.tar.gz" -o gcc32.tar.gz
+          tar -xf gcc32.tar.gz -C gcc32
+          rm gcc32.tar.gz
+
+      - name: Build 157-fog-snipex-[0.3.1]ksu
+        run: |
+          set -e
+
+          export PATH="${GITHUB_WORKSPACE}/clang/bin:${GITHUB_WORKSPACE}/gcc64/bin:${GITHUB_WORKSPACE}/gcc32/bin:$PATH"
+
+          export ARCH=arm64
+          export SUBARCH=arm64
+
+          make O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            vendor/fog-perf_defconfig
+
+          make -j"$(nproc --all)" O=out \
+            ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            Image.gz
+
+      - name: Upload Kernel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 157-fog-snipex-[0.3.1]ksu
+          path: out/arch/arm64/boot/Image.gz
+          if-no-files-found: error
+          retention-days: 730
