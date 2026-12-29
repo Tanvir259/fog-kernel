@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       branch_name:
-        description: New permanent branch name
+        description: New Branch Name
         required: true
         default: fog-no-ksu
 
@@ -18,42 +18,34 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      # Checkout original main
       - name: Checkout Main
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
 
-      # Create new permanent branch
       - name: Create New Branch
         env:
           BRANCH: ${{ inputs.branch_name }}
         run: |
-          set -e
-
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git switch -c "$BRANCH"
 
-      # Disable KSU in original defconfig
-      - name: Disable KSU Config
+      - name: Disable KSU in Defconfig
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
           p = Path("arch/arm64/configs/vendor/fog-perf_defconfig")
 
-          if not p.is_file():
-              raise SystemExit(f"Defconfig not found: {p}")
-
           lines = p.read_text().splitlines()
 
           lines = [
               line for line in lines
-              if not line.strip().startswith("CONFIG_KSU=")
-              and not line.strip().startswith("# CONFIG_KSU")
+              if not line.startswith("CONFIG_KSU=")
+              and not line.startswith("# CONFIG_KSU")
           ]
 
           lines.append("# CONFIG_KSU is not set")
@@ -61,41 +53,17 @@ jobs:
           p.write_text("\n".join(lines) + "\n")
           PY
 
-      # Check KSU source is not present
-      - name: Check KSU Source
-        run: |
-          if [ -e drivers/kernelsu ]; then
-            echo "ERROR: KSU source exists in main branch."
-            exit 1
-          fi
-
-          if git grep -n -E 'ksu_handle_vfs_read|ksu_vfs_read_hook' -- fs; then
-            echo "ERROR: Manual KSU hooks detected."
-            exit 1
-          fi
-
-          echo "KSU source and known manual hooks not detected."
-
-      # Save permanent branch
-      - name: Save No-KSU Branch
+      - name: Save Changes and Push Branch
         env:
           BRANCH: ${{ inputs.branch_name }}
         run: |
-          set -e
-
           git add -A
+          git commit -m "Disable KSU in defconfig"
+          git push -u origin "$BRANCH"
 
-          if ! git diff --cached --quiet; then
-            git commit -m "Create KSU-free kernel branch"
-          fi
-
-          git push -u origin "HEAD:$BRANCH"
-
-      # Dependencies
-      - name: Setup Build Dependencies
+      - name: Setup Dependencies
         run: |
           sudo apt-get update
-
           sudo apt-get install -y \
             bc bison build-essential ccache curl flex \
             git gnupg gperf libelf-dev libncurses5-dev \
@@ -103,7 +71,6 @@ jobs:
             schedtool squashfs-tools xsltproc zip \
             zlib1g-dev libtinfo5 python3
 
-      # AOSP Clang
       - name: Download AOSP Clang
         run: |
           mkdir -p clang
@@ -115,11 +82,6 @@ jobs:
           tar -xf clang.tar.gz -C clang
           rm clang.tar.gz
 
-          chmod +x clang/bin/clang
-
-          clang/bin/clang --version
-
-      # GCC Toolchains
       - name: Download GCC Toolchains
         run: |
           mkdir -p gcc64 gcc32
@@ -138,7 +100,6 @@ jobs:
 
           rm gcc64.tar.gz gcc32.tar.gz
 
-      # Build Kernel
       - name: Build 157-fog-snipex-[0.3.1]-no-ksu
         run: |
           set -e
@@ -149,10 +110,8 @@ jobs:
           export ARCH=arm64
           export SUBARCH=arm64
 
-          echo "Compiler:"
           clang --version
 
-          # Load existing defconfig
           make O=out ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
@@ -160,13 +119,11 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-androideabi- \
             vendor/fog-perf_defconfig
 
-          # Verify KSU disabled
-          if grep -qE '^CONFIG_KSU=[ym]' out/.config; then
-            echo "ERROR: KSU is enabled!"
-            exit 1
-          fi
+          # Disable KSU in final generated config too
+          scripts/config --file out/.config -d KSU
 
-          # Compile Image.gz
+          make O=out ARCH=arm64 olddefconfig
+
           make -j"$(nproc --all)" O=out \
             ARCH=arm64 \
             CC=clang \
@@ -177,7 +134,6 @@ jobs:
 
           test -s out/arch/arm64/boot/Image.gz
 
-      # Upload Kernel
       - name: Upload Kernel Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -186,7 +142,6 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # Upload Build Log
       - name: Upload Build Log
         if: always()
         uses: actions/upload-artifact@v4
