@@ -1,0 +1,178 @@
+
+name: 157-fog-snipex-[0.3.1]-no-ksu
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_name:
+        description: New permanent branch name
+        required: true
+        default: fog-no-ksu
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: 157-fog-snipex-[0.3.1]-no-ksu
+    runs-on: ubuntu-22.04
+
+    steps:
+      # Always start from main
+      - name: Checkout Main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      # Create separate branch
+      - name: Create New Branch
+        env:
+          BRANCH: ${{ inputs.branch_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git switch -c "$BRANCH"
+
+      # Remove KernelSU Next integration
+      - name: Remove KernelSU Next
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/dev/kernel/setup.sh" | bash -s --cleanup
+
+      # Disable KSU in defconfig
+      - name: Disable All KSU Configs
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("arch/arm64/configs/vendor/fog-perf_defconfig")
+          lines = p.read_text().splitlines()
+
+          lines = [
+              line for line in lines
+              if not line.lstrip().startswith("CONFIG_KSU")
+              and not line.lstrip().startswith("# CONFIG_KSU")
+          ]
+
+          lines.append("# CONFIG_KSU is not set")
+          p.write_text("\n".join(lines) + "\n")
+          PY
+
+      # Check remaining manual hooks
+      - name: Check KSU Hooks
+        run: |
+          if git grep -n -E 'ksu_handle_vfs_read|ksu_vfs_read_hook' -- fs; then
+            echo "ERROR: Manual KSU hooks remain in fs/"
+            echo "Remove their source patches before building."
+            exit 1
+          fi
+
+          echo "No known KSU VFS hooks found."
+
+      # Permanently save changes
+      - name: Save No-KSU Branch
+        env:
+          BRANCH: ${{ inputs.branch_name }}
+        run: |
+          git add -A
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Remove KernelSU and disable KSU configs"
+          fi
+
+          git push -u origin "HEAD:$BRANCH"
+
+      # Dependencies
+      - name: Setup Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex \
+            git gnupg gperf libelf-dev libncurses5-dev \
+            libssl-dev lzop make optipng pngcrush rsync \
+            schedtool squashfs-tools xsltproc zip \
+            zlib1g-dev libtinfo5 python3
+
+      # AOSP Clang
+      - name: Download AOSP Clang
+        run: |
+          mkdir -p clang gcc64 gcc32
+
+          curl -fL \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r639965.tar.gz" \
+            -o clang.tar.gz
+
+          tar -xf clang.tar.gz -C clang
+          rm clang.tar.gz
+
+      # GCC Binutils
+      - name: Download GCC Toolchains
+        run: |
+          curl -fL \
+            "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-11.0.0_r35.tar.gz" \
+            -o gcc64.tar.gz
+
+          tar -xf gcc64.tar.gz -C gcc64
+
+          curl -fL \
+            "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-11.0.0_r35.tar.gz" \
+            -o gcc32.tar.gz
+
+          tar -xf gcc32.tar.gz -C gcc32
+
+          rm gcc64.tar.gz gcc32.tar.gz
+
+      # Build Kernel
+      - name: Build 157-fog-snipex-[0.3.1]-no-ksu
+        run: |
+          set -e
+          set -o pipefail
+
+          export PATH="${GITHUB_WORKSPACE}/clang/bin:${GITHUB_WORKSPACE}/gcc64/bin:${GITHUB_WORKSPACE}/gcc32/bin:$PATH"
+
+          export ARCH=arm64
+          export SUBARCH=arm64
+
+          clang --version
+
+          make O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            vendor/fog-perf_defconfig
+
+          # Verify KSU is disabled
+          if grep -qE '^CONFIG_KSU=[ym]' out/.config; then
+            echo "ERROR: KSU is still enabled!"
+            exit 1
+          fi
+
+          # Compile Image.gz
+          make -j"$(nproc --all)" O=out \
+            ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            Image.gz 2>&1 | tee build.log
+
+          test -s out/arch/arm64/boot/Image.gz
+
+      # Upload
+      - name: Upload Kernel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 157-fog-snipex-[0.3.1]-no-ksu
+          path: out/arch/arm64/boot/Image.gz
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload Build Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fog-no-ksu-build-log
+          path: build.log
+          if-no-files-found: ignore
