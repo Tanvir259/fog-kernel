@@ -1,22 +1,17 @@
 
-name: 157-fog-snipex-[0.3.1]ksu
+name: 157-fog-snipex-[0.3.1]
 
 on:
   workflow_dispatch:
 
 jobs:
   build:
-    name: 157-fog-snipex-[0.3.1]ksu
+    name: 157-fog-snipex-[0.3.1]
     runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout Kernel Source
         uses: actions/checkout@v4
-
-      - name: Integrate KSU Next Legacy
-        run: |
-          set -e
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
 
       - name: Setup Build Dependencies
         run: |
@@ -42,7 +37,7 @@ jobs:
           tar -xf gcc32.tar.gz -C gcc32
           rm gcc32.tar.gz
 
-      - name: Build 157-fog-snipex-[0.3.1]ksu
+      - name: Build 157-fog-snipex-[0.3.1]
         run: |
           set -e
 
@@ -69,7 +64,7 @@ jobs:
       - name: Upload Kernel Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 157-fog-snipex-[0.3.1]ksu
+          name: 157-fog-snipex-[0.3.1]
           path: out/arch/arm64/boot/Image.gz
           if-no-files-found: error
           retention-days: 730
